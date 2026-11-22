@@ -73,8 +73,9 @@ async function sendToTool({ base, user, pass, cookie, test }) {
 // Cloudflare يحجب عنوان خادم الأداة عن لوحة سلة، أما متصفّح المشغّل فمسموح.
 // فالإضافة تقرأ صفحات اللوحة من هنا (بجلسته) وترسلها خامًا إلى
 // /api/renew/panel-feed، والخادم يحلّلها بمحلّلاته نفسها.
-const PULL_WORKERS = 2;            // أكثر من هذا ولوحة سلة تردّ 429 (حدّ المعدّل)
-const PULL_PAUSE_MS = 400;         // مهلة بين الدفعات، لتبقى تحت الحدّ
+const PULL_WORKERS = 1;            // طلب واحد في آنٍ: أكثر من هذا ولوحة سلة تردّ 429 (حدّ المعدّل)
+let PULL_PAUSE_MS = 1200;          // مهلة بين الطلبات؛ تزيد من نفسها بعد كل 429 وتنقص ببطء مع النجاح
+const PAUSE_MIN = 1200, PAUSE_MAX = 8000;
 const pullState = { running: false, cancel: false, line: "", ok: null };
 
 async function toolPost(settings, path, body) {
@@ -99,22 +100,24 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // (Retry-After إن قالته اللوحة)، حتى خمس مرات، قبل أن يُعدّ فشلًا.
 async function sallaPage(path) {
   let last = "";
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     const r = await fetch(SALLA_URL.replace(/\/$/, "") + path, {
       credentials: "include",
       headers: { Accept: "text/html" },
       redirect: "manual",
     });
     if (r.type === "opaqueredirect" || r.status === 0) throw new Error("حُوّلنا لصفحة الدخول — سجّل دخولك للوحة سلة أولًا");
-    if (r.ok) return await r.text();
+    if (r.ok) { PULL_PAUSE_MS = Math.max(PAUSE_MIN, Math.round(PULL_PAUSE_MS * 0.97)); return await r.text(); }
     last = "ردّت لوحة سلة " + r.status;
     if (r.status !== 429 && r.status < 500) throw new Error(last);
+    // حدّ المعدّل: نبطّئ كل ما يأتي بعده، وننتظر أطول (حتى دقيقتين) بدل أن نتوقف بعد خمس محاولات.
+    if (r.status === 429) PULL_PAUSE_MS = Math.min(PAUSE_MAX, Math.round(PULL_PAUSE_MS * 1.6));
     const ra = Number(r.headers.get("Retry-After")) || 0;
-    const wait = ra > 0 ? Math.min(60, ra) * 1000 : (r.status === 429 ? 5000 : 2000) * 2 ** attempt;
-    setLine(`${last} — انتظار ${Math.round(wait / 1000)} ث ثم إعادة…`, null);
+    const wait = ra > 0 ? Math.min(120, ra) * 1000 : Math.min(120000, (r.status === 429 ? 8000 : 2000) * 2 ** Math.min(attempt, 4));
+    setLine(`${last} — انتظار ${Math.round(wait / 1000)} ث ثم إعادة (المحاولة ${attempt + 1} من 10)…`, null);
     await sleep(wait);
   }
-  throw new Error(last + " بعد خمس محاولات");
+  throw new Error(last + " بعد عشر محاولات — اضغط «ابدأ السحب» ثانية فيستأنف من حيث توقّف");
 }
 
 // الحالة تُحفظ في التخزين أيضًا: كروم يُطفئ خلفية الإضافة بعد ثوانٍ من الخمول فتضيع
