@@ -7,6 +7,7 @@
 تشغيل:  python tests/test_store_redirect.py
 """
 import os
+os.environ["XM_GUIDE_RETIRED"] = "0"   # آلية XM_STORE_URL القديمة؛ الإيقاف الكامل (2026-12-26) في tests/test_guide_retire.py
 import subprocess
 import sys
 import tempfile

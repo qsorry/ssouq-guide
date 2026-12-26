@@ -23,6 +23,7 @@ import http.cookiejar
 import io
 import json
 import os
+os.environ["XM_GUIDE_RETIRED"] = "0"   # يختبر صفحات الدليل القديم نفسها (أُوقف على guide.ssouq.com في 2026-12-26: tests/test_guide_retire.py)
 import subprocess
 import sys
 import tempfile

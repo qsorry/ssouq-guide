@@ -566,3 +566,50 @@ def store_redirect(path, qs=""):
         return None
     to = store_path(path)
     return STORE_URL + to + qs if to else None
+
+
+# ================= إيقاف guide.ssouq.com (قرار المالك 2026-12-26: «اي الغه كامل وحوّل الشروحات للمتجر عطله») =================
+# على نطاق الدليل العام وحده (لا على admin.ssouq.com): الشروحات ← مقابلها في المتجر بـ 301 مباشر (قفزة واحدة)،
+# وكل ما سواها 410 Gone (لا تحويل إلى الرئيسية)، ويبقى ما يعتمد عليه المشتركون والخدمات: إضافة Stremio المثبّتة وصورها،
+# ويبهوك سلة، ورسائل واتساب المسابقة، وواجهات التجديد والبريد. يعمل افتراضيًا؛ XM_GUIDE_RETIRED=0 يعيد الدليل القديم
+# (للاختبارات القديمة وللرجوع الطارئ مع إعادة تشغيل). كل هدف تحقّقنا أنه يرد 200 على المتجر الحيّ (لا تحويل).
+RETIRED = os.environ.get("XM_GUIDE_RETIRED", "1").strip() != "0"
+RETIRED_STORE = "https://ssouq.com"
+# صور /static/<المسار> الموجودة في المتجر على /guide-media/<المسار> نفسه (فُحص كلٌّ منها 200 في 2026-12-26)؛ غيرها 410.
+try:
+    with open(os.path.join(BASE_DIR, "static", "store-media.json"), encoding="utf-8") as _f:
+        RETIRED_MEDIA = frozenset(json.load(_f))
+except (OSError, ValueError):
+    RETIRED_MEDIA = frozenset()
+# ما يبقى يعمل كما هو (أي طريقة طلب): Stremio وصوره (شعار الإضافة وخلفيتها وفيديو التنبيه)، والويبهوك وواجهات الخدمات.
+RETIRED_KEEP = ("/stremio", "/api/stremio/", "/salla/webhook", "/api/contest/wa-inbound", "/api/renew/", "/api/mail/",
+                "/static/icons/", "/static/stremio/", "/static/og-image.png")
+_RETIRED_SAME = {"/report": "/report", "/renew": "/renew", "/compare": "/choose",
+                 "/predict": "/predict", "/gulf-cup/predict": "/predict", "/nations-league/predict": "/predict",
+                 "/favicon.ico": "/favicon.ico", "/apple-touch-icon.png": "/apple-touch-icon.png"}
+
+
+def retired_kept(path):
+    """مسارٌ يبقى يعمل على نطاق الدليل بعد إيقافه؟"""
+    return any(path.startswith(k) if k.endswith("/") else (path == k or path.startswith(k + "/"))
+               for k in RETIRED_KEEP)
+
+
+def retired_route(path, method="GET"):
+    """ما يُفعل بطلبٍ على نطاق الدليل بعد إيقافه ← None (يبقى كما كان)، أو "robots"، أو (301، المسار في المتجر)، أو (410، None)."""
+    if retired_kept(path):
+        return None
+    if method not in ("GET", "HEAD"):
+        return (410, None)
+    if path == "/robots.txt":
+        return "robots"
+    p = path.rstrip("/") or "/"
+    if p in ("/", "/index.html"):
+        return (301, "/guide")
+    if p in PAGES and not PAGES[p].get("compare"):    # صفحات الأجهزة: /samsung-lg ← /guide/samsung-lg
+        return (301, "/guide" + p)
+    if p in _RETIRED_SAME:
+        return (301, _RETIRED_SAME[p])
+    if path.startswith("/static/") and path[len("/static/"):] in RETIRED_MEDIA:
+        return (301, "/guide-media/" + path[len("/static/"):])
+    return (410, None)

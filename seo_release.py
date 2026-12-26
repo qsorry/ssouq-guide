@@ -522,6 +522,8 @@ def phase6(data_dir, now=None, submit=None):
             why = _requires(rel, st, 4, 5)
             if why or not st.get("sitemap_live"):
                 return _fail(rel, 6, why or "sitemap_live is off", con=con, now=now, data_dir=data_dir)
+            if seo_pages.guide_pages.RETIRED and submit is analytics.submit:   # guide.ssouq.com أُوقف (2026-12-26): لا IndexNow منه
+                return _fail(rel, 6, "guide.ssouq.com is retired — nothing sent to IndexNow", con=con, now=now, data_dir=data_dir)
             approved = seo_pages.approved_routes(con)
             paths = _live_paths(con, st, approved)
             urls = [SITE + p for p, _, _ in paths]

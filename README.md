@@ -1,5 +1,15 @@
 # guide.ssouq.com · admin.ssouq.com
 
+> **guide.ssouq.com أُوقف (قرار المالك 2026-12-26: «اي الغه كامل وحوّل الشروحات للمتجر عطله»).** على نطاق الدليل
+> وحده (‏`guide_pages.retired_route`، يعمل بلا أي متغيّر بيئة): `/` ← `ssouq.com/guide`، صفحات الأجهزة ← `/guide/<الجهاز>`،
+> `/compare` ← `/choose`، `/report` و`/renew` و`/predict` (ومسابقتا البطولتين) ← المسار نفسه، الأيقونتان ← جذر المتجر،
+> و`/static/<صورة>` ← `ssouq.com/guide-media/<صورة>` لما في `static/store-media.json` — كلها 301 قفزةً واحدة. وكل ما سواها
+> **410 Gone** (المحتوى، `/en/…`، المشاهدة والترتيب والبطولات والودجت، الخرائط، مفتاح IndexNow، وواجهات الصفحات العامة).
+> **يبقى كما هو:** `/stremio` وما تحته وصوره (`/static/icons/`، `/static/og-image.png`، `/static/stremio/`)، و`/api/stremio/…`،
+> و`/salla/webhook`، و`/api/contest/wa-inbound`، و`/api/renew/…`، و`/api/mail/…`. و`robots.txt` = `Allow: /` بلا خرائط.
+> ولا يُرسل الدليل شيئًا إلى IndexNow ولا Search Console. **admin.ssouq.com كما هو.** الرجوع: `XM_GUIDE_RETIRED=0` مع إعادة تشغيل،
+> أو نشر الفرع الاحتياطي `pre-retire-2026-12-26`. `python tests/test_guide_retire.py` يتحقّق. ما يلي وصف الدليل قبل إيقافه.
+
 نطاقان على الخادم نفسه (‏158.220.81.202) ومن الحاوية نفسها: **`guide.ssouq.com`**
 دليل التفعيل العام، و**`admin.ssouq.com`** أداة إنشاء اليوزرات وحدها.
 
