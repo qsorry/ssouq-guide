@@ -6858,6 +6858,27 @@ class Handler(BaseHTTPRequestHandler):
         self.on_tool_host = bool(ADMIN_HOST) and host == ADMIN_HOST
         self.off_site = bool(ADMIN_HOST) and host == SITE_HOST   # الموقع العام: لا أداة عليه
         self.P = "" if self.on_tool_host else ADMIN_PATH
+        # الدليل العام أُوقف (guide_pages.retired_route): على نطاقه وأسمائه البديلة (guide.…)، لا على نطاق الأداة ولا محليًا.
+        self.retired = (guide_pages.RETIRED and not self.on_tool_host
+                        and (host == SITE_HOST or host.startswith("guide.")))
+
+    def _retired(self, path, qs, method):
+        """الدليل الموقوف: 301 إلى المتجر، أو 410، أو robots بلا خرائط ← True إن أُجيب الطلب (وإلا يكمل كما كان)."""
+        if not self.retired or (not self.off_site and (path == ADMIN_PATH or path.startswith(ADMIN_PATH + "/"))):
+            return False
+        r = guide_pages.retired_route(path, method)
+        if r is None:
+            return False
+        if r == "robots":
+            self._send(200, raw=b"User-agent: *\nAllow: /\n", ctype="text/plain; charset=utf-8",
+                       extra={"Cache-Control": "public, max-age=3600"})
+        elif r[0] == 301:
+            self._send(301, raw=b"", ctype="text/plain",
+                       extra={"Location": guide_pages.RETIRED_STORE + r[1] + qs, "Cache-Control": "public, max-age=86400"})
+        else:
+            self._send(410, raw=b"Gone", ctype="text/plain; charset=utf-8",
+                       extra={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "noindex"})
+        return True
 
     def _url(self, sub="/"):
         """عنوان صفحة من الأداة كما يراه المتصفح على هذا النطاق."""
@@ -6894,6 +6915,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = self.path[len(path):]              # ما بعد "؟" — يُحمَل مع التحويل
         self._bind_host()
         self._inject = False
+        if self._retired(path, qs, "GET"):     # guide.ssouq.com أُوقف: الشروحات في المتجر، والباقي 410
+            return
         if CONTENT_OFF and not self.on_tool_host and (
                 path.startswith(("/content", "/en/content", "/ar/content", "/api/content", "/api/report/", "/sitemap-content"))):
             # المحتوى العام (صفحات وواجهات وخرائط) توقّف: كل طلبٍ يبني الفهرس كله في الذاكرة (كان يحبس الخادم عند حدّ 4GB).
@@ -8340,6 +8363,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "ألصق ملف مفتاح حساب الخدمة أولًا"})
             return self._send(200, google_api.check(creds))
         if path == "/api/analytics/sitemaps":           # إرسال خريطتي الموقع إلى Search Console
+            if guide_pages.RETIRED:
+                return self._send(400, {"error": "الدليل أُوقف (الشروحات في المتجر): لا خرائط تُرسل"})
             if not creds or not creds.get("site"):
                 return self._send(400, {"error": "اربط Search Console أولًا (الحساب والموقع)"})
             try:
@@ -8352,6 +8377,8 @@ class Handler(BaseHTTPRequestHandler):
             if "auto" in body:
                 analytics.set_indexnow_auto(DATA_DIR, body.get("auto"))
             res = None
+            if body.get("submit") and guide_pages.RETIRED:
+                return self._send(400, {"error": "الدليل أُوقف (الشروحات في المتجر): لا صفحات تُرسل إلى IndexNow"})
             if body.get("submit"):
                 res = analytics.submit(DATA_DIR, SITE_HOST, [f"https://{SITE_HOST}{p}" for p, _ in site_pages()])
             return self._send(200, {"ok": res["ok"] if res else True, "result": res,
@@ -9037,6 +9064,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         self._bind_host()
         self._inject = False
+        if self._retired(path, "", "POST"):    # الدليل الموقوف: يبقى الويبهوك وStremio والتجديد والبريد ورسائل المسابقة
+            return
         if not self.on_tool_host:                   # مسارات الموقع العام وحده
             if path == analytics.HIT:               # عدّاد الزيارات من سكربت الصفحة (بلا كوكيز)
                 return self._hit()
@@ -9902,7 +9931,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def start_analytics():
     """عامل الإحصائيات (الكتابة الدورية وIndexNow اليومي)، وأعداد اليوم تُكتب قبل أن يُطفأ الخادم."""
-    analytics.start(DATA_DIR, SITE_HOST, site_pages)
+    # الدليل الموقوف لا يرسل صفحاته إلى IndexNow (كلها 410 أو تحويل): العامل يبقى لأعداد الإحصائيات وحدها.
+    analytics.start(DATA_DIR, "" if guide_pages.RETIRED else SITE_HOST, site_pages)
     import signal
 
     def on_term(signum, frame):

@@ -3,7 +3,7 @@
 """
 النطاقان: الأداة على نطاقها من الجذر، والموقع العام دليلُ تفعيل وحده.
   - admin.ssouq.com/        = الأداة (لا صفحات الدليل عليه، ولا فهرسة).
-  - guide.ssouq.com/admin   = **لا يفتح شيئًا**: 404 كأن المسار لم يوجد.
+  - guide.ssouq.com/admin   = **لا يفتح شيئًا**: 410 كبقية الدليل الموقوف (tests/test_guide_retire.py).
   - Host آخر (محليًا/الاختبارات) = الأداة تحت /admin كما كانت، بلا تغيير.
   - XM_ADMIN_HOST فارغًا = لا نطاق للأداة ولا تحويل (طريق الرجوع).
 تشغيل:  python tests/test_hosts.py
@@ -73,25 +73,25 @@ def main():
     try:
         _up(base + "/admin/login"); _up(base_off + "/admin/login")
 
-        print("== الموقع العام يبقى دليلًا ==")
-        c, _, body, _ = req(base, "/", GUIDE)
-        check("‏/ على الموقع العام = صفحة الدليل", c == 200 and "guide.ssouq.com" in body, str(c))
-        c, _, _, _ = req(base, "/samsung-lg", GUIDE)
-        check("صفحات الأجهزة تعمل", c == 200, str(c))
+        print("== الموقع العام أُوقف: الشروحات في المتجر (2026-12-26) ==")
+        c, loc, _, _ = req(base, "/", GUIDE)
+        check("‏/ على الموقع العام ← 301 ssouq.com/guide", c == 301 and loc == "https://ssouq.com/guide", f"{c} {loc}")
+        c, loc, _, _ = req(base, "/samsung-lg", GUIDE)
+        check("صفحات الأجهزة ← 301 إلى مقابلها", c == 301 and loc == "https://ssouq.com/guide/samsung-lg", f"{c} {loc}")
         c, _, body, _ = req(base, "/robots.txt", GUIDE)
-        check("robots العام فيه خريطة الموقع", "Sitemap:" in body, "")
+        check("robots العام بلا خرائط", c == 200 and "Sitemap:" not in body and "Disallow" not in body, body.strip())
         check("ولا يذكر /admin (لا مسار يُمنع)", "/admin" not in body, body.strip().replace("\n", " · "))
 
         print("\n== الموقع العام لا أداة عليه إطلاقًا ==")
         for u in ("/admin", "/admin/", "/admin/login", "/admin/accounts?x=1"):
             c, loc, body, _ = req(base, u, GUIDE)
-            check(f"‏{u} = 404 بلا تحويل ولا صفحة دخول",
-                  c == 404 and not loc and "تسجيل الدخول" not in body, f"{c} {loc}")
+            check(f"‏{u} = 410 بلا تحويل ولا صفحة دخول",
+                  c == 410 and not loc and "تسجيل الدخول" not in body, f"{c} {loc}")
         c, _, body, _ = req(base, "/admin/login", GUIDE, proto="https")
-        check("وخلف الوكيل كذلك", c == 404, str(c))
+        check("وخلف الوكيل كذلك", c == 410, str(c))
         c, _, body, _ = req(base, "/admin/api/login", GUIDE, method="POST",
                             obj={"user": "admin", "password": ADMIN_PW})
-        check("‏POST على /admin/api = 404 (لا دخول من هنا)", c == 404, str(c))
+        check("‏POST على /admin/api = 410 (لا دخول من هنا)", c == 410, str(c))
 
         print("\n== نطاق الأداة: الأداة من الجذر ==")
         c, loc, _, _ = req(base, "/", TOOL)
