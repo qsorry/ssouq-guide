@@ -142,17 +142,29 @@ for _cup in CUPS:
     _cup.channels = tv_map
 
 
+# صفحات المحتوى (الأفلام والمسلسلات والأنمي وما تحتها: /content و/en/content و/ar/content) خارج فهرس Google
+# (قرار المالك 2026-12-26: «اي شيلها وخل صفحات شرح التفعيل»): لا تدخل الخريطة ولا IndexNow، وتُرسم كما هي للزائر
+# (روابط واتساب والمفضلة القديمة تعمل) مع الترويسة X-Robots-Tag: noindex. ولا Disallow لها في robots.txt: Google يقرأ noindex.
+CONTENT_NOINDEX = re.compile(r"^/(?:en/|ar/)?content(?:/|$)")
+
+
+def is_content_path(path):
+    """مسارٌ من صفحات المحتوى المحجوبة عن الفهرس؟"""
+    return bool(CONTENT_NOINDEX.match(path or ""))
+
+
 def sitemap_extra():
-    """صفحات الوحدات في خريطة الموقع ← [(المسار، changefreq، priority)] — بعد الرئيسية وصفحات الأجهزة. وصفحات الكيانات
-    المعتمدة المستحقّة (seo_release، المرحلة 5) — فارغةٌ ما لم يُفعَّل sitemap_live بعد بوابتها."""
-    return (league.SITEMAP + watch.SITEMAP + watch.sitemap() + [(predict_page.PATH, "daily", "0.7")]
+    """صفحات الوحدات في خريطة الموقع ← [(المسار، changefreq، priority)] — بعد الرئيسية وصفحات الأجهزة.
+    بلا صفحات المحتوى (is_content_path) أيًّا كان مصدرها، فما يُضاف لها لاحقًا يبقى خارج الخريطة أيضًا."""
+    rows = (league.SITEMAP + watch.SITEMAP + watch.sitemap() + [(predict_page.PATH, "daily", "0.7")]
             + [u for t in CUPS for u in t.sitemap()] + content.sitemap(DATA_DIR) + seo_release.public_sitemap_entries(DATA_DIR))
+    return [r for r in rows if not is_content_path(r[0])]
 
 
 def site_pages():
     """صفحات الموقع العامة كما في خريطته ← [(المسار، changefreq)]: ما يُرسَل إلى IndexNow."""
-    return ([("/", "weekly")] + [(p, "monthly") for p in guide_pages.PAGES]
-            + [(p, f) for p, f, _ in sitemap_extra()])
+    return [(p, f) for p, f in ([("/", "weekly")] + [(p, "monthly") for p in guide_pages.PAGES]
+                                + [(p, f) for p, f, _ in sitemap_extra()]) if not is_content_path(p)]
 
 
 def cup_matches():
@@ -6759,6 +6771,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         for k, v in extra.items():
             self.send_header(k, v)
+        if getattr(self, "_noindex", False) and not any(k.lower() == "x-robots-tag" for k in extra):
+            self.send_header("X-Robots-Tag", "noindex")
         for k, v in self._ext_cors().items():          # إضافة المتصفّح تنادي /api/renew من أصلها chrome-extension://
             if k not in extra:
                 self.send_header(k, v)
@@ -6894,6 +6908,9 @@ class Handler(BaseHTTPRequestHandler):
         qs = self.path[len(path):]              # ما بعد "؟" — يُحمَل مع التحويل
         self._bind_host()
         self._inject = False
+        # صفحات المحتوى على نطاق الدليل: تعمل كما هي، بترويسة noindex (لا على نطاق الأداة، ولا لما يرسمه وسيط المتجر لنفسه).
+        self._noindex = (not self.on_tool_host and is_content_path(path)
+                         and not self.headers.get(guide_pages.VIA_STORE))
         if CONTENT_OFF and not self.on_tool_host and (
                 path.startswith(("/content", "/en/content", "/ar/content", "/api/content", "/api/report/", "/sitemap-content"))):
             # المحتوى العام (صفحات وواجهات وخرائط) توقّف: كل طلبٍ يبني الفهرس كله في الذاكرة (كان يحبس الخادم عند حدّ 4GB).
@@ -6929,8 +6946,7 @@ class Handler(BaseHTTPRequestHandler):
             # موجود إعلانٌ عنه.
             block = "" if self.off_site else f"Disallow: {ADMIN_PATH}\n"
             return self._send(200, raw=f"User-agent: *\n{block}Allow: /\n\n"
-                              f"Sitemap: {guide_pages.SITE}/sitemap.xml\n"
-                              f"Sitemap: {guide_pages.SITE}/store-sitemap.xml\n".encode(),
+                              f"Sitemap: {guide_pages.SITE}/sitemap.xml\n".encode(),
                               ctype="text/plain; charset=utf-8")
         if path == "/store-sitemap.xml":        # خريطة منتجات المتجر (إرسال متقاطع)
             return self._send(200, raw=store_sitemap.sitemap(),
@@ -6940,16 +6956,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, raw=store_sitemap.status(),
                               ctype="application/json; charset=utf-8",
                               extra={"Cache-Control": "no-store"})
-        if path in ("/" + guide_pages.CONTENT_SITEMAP + ".xml", "/" + guide_pages.CONTENT_SITEMAP_EXTRAS + ".xml") or re.fullmatch(r"/sitemap-content(?:-extras)?-(?:static|series-ar|series-en|movies-ar|movies-en)(?:-\d+)?\.xml", path):
-            # صفحات طبقة الكيانات وحدها: يضمّها فهرس خريطة المتجر (ssouq.com/sitemap.xml) عبر وسيطه حين تُنقل إليه. والنسخة «extras» بلا
-            # المسلسلات والأفلام العربية (يخدمها المتجر من قاعدته ويعلنها هو).
-            extras = path.startswith("/" + guide_pages.CONTENT_SITEMAP_EXTRAS)
-            whole = path in ("/" + guide_pages.CONTENT_SITEMAP + ".xml", "/" + guide_pages.CONTENT_SITEMAP_EXTRAS + ".xml")
-            xml = cached_sitemap(path, lambda: guide_pages.content_sitemap(seo_release.public_sitemap_entries(DATA_DIR), None if whole else path[1:], extras=extras))
-            if xml is None:
-                return self._send(404, {"error": "not found"})
-            return self._send(200, raw=xml, ctype="application/xml; charset=utf-8",
-                              extra={"Cache-Control": PUBLIC_HTML_CACHE})
+        if path.startswith("/" + guide_pages.CONTENT_SITEMAP) and path.endswith(".xml"):
+            # خرائط صفحات المحتوى (/sitemap-content*.xml) أُلغيت مع حجب المحتوى عن الفهرس (2026-12-26): لا يعلنها أحد.
+            return self._send(404, {"error": "not found"})
         if path == "/sitemap.xml" or re.fullmatch(r"/sitemap-(?:static|series-ar|series-en|movies-ar|movies-en)(?:-\d+)?\.xml", path):
             xml = cached_sitemap(path, lambda: guide_pages.sitemap_public(sitemap_extra(), None if path == "/sitemap.xml" else path[1:]))
             if xml is None:
